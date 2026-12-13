@@ -1,11 +1,6 @@
 import dns from "dns";
 import mongoose from "mongoose";
 
-/**
- * mongodb+srv:// requires a DNS SRV lookup. On some Windows setups Node is given
- * only 127.0.0.1 as a resolver (e.g. a dead local DNS proxy), which yields
- * querySrv ECONNREFUSED even though the Atlas cluster is fine.
- */
 const ensureWorkingDns = (): void => {
   const servers = dns.getServers();
   const onlyLoopback =

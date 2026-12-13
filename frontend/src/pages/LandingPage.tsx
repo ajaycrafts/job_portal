@@ -339,8 +339,7 @@ export function LandingPage() {
               <Link to="/jobs">
                 <Button
                   size="lg"
-                  variant="outline"
-                  className="w-full border-slate-600 bg-transparent text-white hover:bg-slate-800 sm:w-auto"
+                  className="w-full border-slate-600 bg-slate-600 text-white hover:bg-slate-800 sm:w-auto"
                 >
                   Browse jobs
                 </Button>

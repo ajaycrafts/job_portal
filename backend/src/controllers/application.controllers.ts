@@ -3,10 +3,6 @@ import { Application } from "../models/application.model.js";
 import { Job } from "../models/job.model.js";
 import { errorResponse, successResponse } from "../utils/apiResponse.js";
 
-/**
- * POST /api/applications
- * A student submits an application for a job with their details.
- */
 export const applyToJob = async (
   req: Request,
   res: Response

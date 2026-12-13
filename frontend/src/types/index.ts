@@ -110,3 +110,43 @@ export interface LocalNotification {
   read: boolean;
 }
 
+export interface RecommendationAnalysis {
+  jobId: string;
+  matchScore: number;
+  technicalFit: number;
+  seniorityFit: number;
+  matchedSkills: string[];
+  missingSkills: string[];
+  aiReasoning: string;
+  careerGrowthTip: string;
+  isGeminiPowered: boolean;
+}
+
+export interface JobRecommendation {
+  job: Job;
+  analysis: RecommendationAnalysis;
+}
+
+export interface RecommendationsResponse {
+  bestFits: JobRecommendation[];
+  growthRoles: JobRecommendation[];
+  all: JobRecommendation[];
+  total: number;
+}
+
+export interface RecruiterRankedApplicant {
+  application: BackendApplication;
+  analysis: RecommendationAnalysis;
+}
+
+export interface RecruiterRankingsResponse {
+  job: {
+    _id: string;
+    title: string;
+    company: string;
+  };
+  rankedApplicants: RecruiterRankedApplicant[];
+  total: number;
+}
+
+

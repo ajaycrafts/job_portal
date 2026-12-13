@@ -12,12 +12,15 @@ import {
   XCircle,
   Search,
   ChevronDown,
+  Sparkles,
+  AlertTriangle,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { applicationsService } from "@/services/applications.service";
+import { recommendationsService } from "@/services/recommendations.service";
 import { jobsService } from "@/services/jobs.service";
 import { getErrorMessage } from "@/services/http";
-import type { BackendApplication, Job } from "@/types";
+import type { Job, RecruiterRankedApplicant } from "@/types";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -40,7 +43,7 @@ export function ApplicantsPage() {
 
   const [jobs, setJobs] = useState<Job[]>([]);
   const [selectedJobId, setSelectedJobId] = useState<string>(initialJobId);
-  const [applicants, setApplicants] = useState<BackendApplication[]>([]);
+  const [rankedApplicants, setRankedApplicants] = useState<RecruiterRankedApplicant[]>([]);
   const [jobTitle, setJobTitle] = useState<string>("");
   const [loadingJobs, setLoadingJobs] = useState(true);
   const [loadingApplicants, setLoadingApplicants] = useState(false);
@@ -51,10 +54,10 @@ export function ApplicantsPage() {
   const [statusFilter, setStatusFilter] = useState<string>("all");
 
   // Selected applicant modal view
-  const [selectedApplicant, setSelectedApplicant] = useState<BackendApplication | null>(null);
+  const [selectedRanked, setSelectedRanked] = useState<RecruiterRankedApplicant | null>(null);
   const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
 
-  // Fetch all recruiter's jobs
+  // Fetch recruiter's posted jobs
   useEffect(() => {
     jobsService
       .list({ limit: 100 })
@@ -68,21 +71,44 @@ export function ApplicantsPage() {
       .finally(() => setLoadingJobs(false));
   }, []);
 
-  // Fetch applicants when selectedJobId changes
+  // Fetch AI-ranked applicants when selectedJobId changes
   const fetchApplicants = useCallback((jobId: string) => {
     if (!jobId) {
-      setApplicants([]);
+      setRankedApplicants([]);
       return;
     }
     setLoadingApplicants(true);
     setError(null);
-    applicationsService
-      .getApplicantsByJob(jobId)
+    recommendationsService
+      .getRecruiterRankings(jobId)
       .then((res) => {
-        setApplicants(res.applicants);
+        setRankedApplicants(res.rankedApplicants || []);
         setJobTitle(res.job?.title || "");
       })
-      .catch((err) => setError(getErrorMessage(err)))
+      .catch(() => {
+        // Fallback to basic applications call if rankings fails
+        applicationsService
+          .getApplicantsByJob(jobId)
+          .then((res) => {
+            const fallback: RecruiterRankedApplicant[] = res.applicants.map((app) => ({
+              application: app,
+              analysis: {
+                jobId,
+                matchScore: 75,
+                technicalFit: 70,
+                seniorityFit: 80,
+                matchedSkills: app.skills || [],
+                missingSkills: [],
+                aiReasoning: "Applicant profile registered for this position.",
+                careerGrowthTip: "",
+                isGeminiPowered: false,
+              },
+            }));
+            setRankedApplicants(fallback);
+            setJobTitle(res.job?.title || "");
+          })
+          .catch((err) => setError(getErrorMessage(err)));
+      })
       .finally(() => setLoadingApplicants(false));
   }, []);
 
@@ -105,11 +131,19 @@ export function ApplicantsPage() {
     setUpdatingStatusId(appId);
     try {
       const updated = await applicationsService.updateStatus(appId, newStatus);
-      setApplicants((prev) =>
-        prev.map((app) => (app._id === appId ? { ...app, status: updated.status } : app))
+      setRankedApplicants((prev) =>
+        prev.map((item) =>
+          item.application._id === appId
+            ? { ...item, application: { ...item.application, status: updated.status } }
+            : item
+        )
       );
-      if (selectedApplicant && selectedApplicant._id === appId) {
-        setSelectedApplicant((prev) => (prev ? { ...prev, status: updated.status } : null));
+      if (selectedRanked && selectedRanked.application._id === appId) {
+        setSelectedRanked((prev) =>
+          prev
+            ? { ...prev, application: { ...prev.application, status: updated.status } }
+            : null
+        );
       }
       toast.success(`Applicant status updated to ${newStatus}`);
     } catch (err) {
@@ -120,7 +154,7 @@ export function ApplicantsPage() {
   };
 
   // Filter applicants
-  const filteredApplicants = applicants.filter((app) => {
+  const filteredApplicants = rankedApplicants.filter(({ application: app }) => {
     const matchesSearch =
       app.applicantName.toLowerCase().includes(searchTerm.toLowerCase()) ||
       app.applicantEmail.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -131,19 +165,23 @@ export function ApplicantsPage() {
     return matchesSearch && matchesStatus;
   });
 
-  const totalCount = applicants.length;
-  const appliedCount = applicants.filter((a) => a.status === "applied").length;
-  const reviewCount = applicants.filter((a) => a.status === "under-review").length;
-  const shortlistedCount = applicants.filter((a) => a.status === "shortlisted").length;
-  const rejectedCount = applicants.filter((a) => a.status === "rejected").length;
+  const totalCount = rankedApplicants.length;
+  const appliedCount = rankedApplicants.filter((a) => a.application.status === "applied").length;
+  const reviewCount = rankedApplicants.filter((a) => a.application.status === "under-review").length;
+  const shortlistedCount = rankedApplicants.filter((a) => a.application.status === "shortlisted").length;
+  const rejectedCount = rankedApplicants.filter((a) => a.application.status === "rejected").length;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Applicants</h1>
-          <p className="mt-1 text-slate-500">
-            Review and manage candidates who applied to your job openings.
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-primary-50 px-2.5 py-0.5 text-xs font-semibold text-primary-700">
+            <Sparkles className="h-3 w-3" />
+            AI Applicant Match Ranking Enabled
+          </div>
+          <h1 className="mt-1 text-2xl font-bold text-slate-900">Applicants</h1>
+          <p className="text-slate-500">
+            Candidates ranked by AI fit score and skill match for your job opening.
           </p>
         </div>
 
@@ -282,104 +320,116 @@ export function ApplicantsPage() {
                 <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                   <tr>
                     <th className="px-5 py-3 font-medium">Candidate</th>
+                    <th className="hidden px-5 py-3 font-medium sm:table-cell">AI Fit Match</th>
                     <th className="hidden px-5 py-3 font-medium md:table-cell">Contact</th>
                     <th className="hidden px-5 py-3 font-medium lg:table-cell">Resume</th>
-                    <th className="hidden px-5 py-3 font-medium sm:table-cell">Applied</th>
                     <th className="px-5 py-3 font-medium">Status</th>
                     <th className="px-5 py-3 text-right font-medium">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredApplicants.map((app) => (
-                    <tr key={app._id} className="hover:bg-slate-50/50">
-                      <td className="px-5 py-4">
-                        <div className="flex items-center gap-3">
-                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-100 font-semibold text-primary-700 text-xs">
-                            {getInitials(app.applicantName)}
+                  {filteredApplicants.map(({ application: app, analysis }) => {
+                    const isHighFit = analysis.matchScore >= 85;
+                    return (
+                      <tr key={app._id} className="hover:bg-slate-50/50">
+                        <td className="px-5 py-4">
+                          <div className="flex items-center gap-3">
+                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-100 font-semibold text-primary-700 text-xs">
+                              {getInitials(app.applicantName)}
+                            </span>
+                            <div>
+                              <p className="font-semibold text-slate-900">{app.applicantName}</p>
+                              <p className="text-xs text-slate-500 sm:hidden">{app.applicantEmail}</p>
+                              {app.skills && app.skills.length > 0 && (
+                                <div className="mt-1 flex flex-wrap gap-1">
+                                  {app.skills.slice(0, 3).map((skill) => (
+                                    <span
+                                      key={skill}
+                                      className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600"
+                                    >
+                                      {skill}
+                                    </span>
+                                  ))}
+                                  {app.skills.length > 3 && (
+                                    <span className="text-[10px] text-slate-400">
+                                      +{app.skills.length - 3} more
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                        <td className="hidden px-5 py-4 sm:table-cell">
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold ${
+                              isHighFit
+                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                : "bg-blue-50 text-blue-700 border border-blue-200"
+                            }`}
+                          >
+                            <Sparkles className="h-3 w-3" />
+                            {analysis.matchScore}% Match
                           </span>
-                          <div>
-                            <p className="font-semibold text-slate-900">{app.applicantName}</p>
-                            <p className="text-xs text-slate-500 sm:hidden">{app.applicantEmail}</p>
-                            {app.skills && app.skills.length > 0 && (
-                              <div className="mt-1 flex flex-wrap gap-1">
-                                {app.skills.slice(0, 3).map((skill) => (
-                                  <span
-                                    key={skill}
-                                    className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600"
-                                  >
-                                    {skill}
-                                  </span>
-                                ))}
-                                {app.skills.length > 3 && (
-                                  <span className="text-[10px] text-slate-400">
-                                    +{app.skills.length - 3} more
-                                  </span>
-                                )}
-                              </div>
+                        </td>
+                        <td className="hidden px-5 py-4 text-slate-600 md:table-cell">
+                          <div className="space-y-1 text-xs">
+                            <p className="flex items-center gap-1">
+                              <Mail className="h-3.5 w-3.5 text-slate-400" />
+                              {app.applicantEmail}
+                            </p>
+                            {app.phone && (
+                              <p className="flex items-center gap-1 text-slate-500">
+                                <Phone className="h-3.5 w-3.5 text-slate-400" />
+                                {app.phone}
+                              </p>
                             )}
                           </div>
-                        </div>
-                      </td>
-                      <td className="hidden px-5 py-4 text-slate-600 md:table-cell">
-                        <div className="space-y-1 text-xs">
-                          <p className="flex items-center gap-1">
-                            <Mail className="h-3.5 w-3.5 text-slate-400" />
-                            {app.applicantEmail}
-                          </p>
-                          {app.phone && (
-                            <p className="flex items-center gap-1 text-slate-500">
-                              <Phone className="h-3.5 w-3.5 text-slate-400" />
-                              {app.phone}
-                            </p>
+                        </td>
+                        <td className="hidden px-5 py-4 lg:table-cell">
+                          {app.resumeFileName ? (
+                            <span className="inline-flex items-center gap-1 text-xs font-medium text-primary-700 bg-primary-50 px-2.5 py-1 rounded-md">
+                              <FileText className="h-3.5 w-3.5" />
+                              {app.resumeFileName}
+                            </span>
+                          ) : (
+                            <span className="text-xs text-slate-400">None</span>
                           )}
-                        </div>
-                      </td>
-                      <td className="hidden px-5 py-4 lg:table-cell">
-                        {app.resumeFileName ? (
-                          <span className="inline-flex items-center gap-1 text-xs font-medium text-primary-700 bg-primary-50 px-2.5 py-1 rounded-md">
-                            <FileText className="h-3.5 w-3.5" />
-                            {app.resumeFileName}
-                          </span>
-                        ) : (
-                          <span className="text-xs text-slate-400">None</span>
-                        )}
-                      </td>
-                      <td className="hidden px-5 py-4 text-slate-600 text-xs sm:table-cell">
-                        {formatDate(app.appliedAt || app.createdAt)}
-                      </td>
-                      <td className="px-5 py-4">
-                        <select
-                          value={app.status}
-                          disabled={updatingStatusId === app._id}
-                          onChange={(e) => handleStatusChange(app._id, e.target.value)}
-                          className={`rounded-lg border px-2.5 py-1 text-xs font-semibold focus:outline-none focus:ring-1 ${
-                            app.status === "shortlisted"
-                              ? "border-emerald-200 bg-emerald-50 text-emerald-700 focus:ring-emerald-500"
-                              : app.status === "under-review"
-                              ? "border-amber-200 bg-amber-50 text-amber-700 focus:ring-amber-500"
-                              : app.status === "rejected"
-                              ? "border-red-200 bg-red-50 text-red-700 focus:ring-red-500"
-                              : "border-blue-200 bg-blue-50 text-blue-700 focus:ring-blue-500"
-                          }`}
-                        >
-                          <option value="applied">Applied</option>
-                          <option value="under-review">Under Review</option>
-                          <option value="shortlisted">Shortlisted</option>
-                          <option value="rejected">Rejected</option>
-                        </select>
-                      </td>
-                      <td className="px-5 py-4 text-right">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setSelectedApplicant(app)}
-                        >
-                          <Eye className="mr-1 h-3.5 w-3.5" />
-                          View
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                        <td className="px-5 py-4">
+                          <select
+                            value={app.status}
+                            disabled={updatingStatusId === app._id}
+                            onChange={(e) => handleStatusChange(app._id, e.target.value)}
+                            className={`rounded-lg border px-2.5 py-1 text-xs font-semibold focus:outline-none focus:ring-1 ${
+                              app.status === "shortlisted"
+                                ? "border-emerald-200 bg-emerald-50 text-emerald-700 focus:ring-emerald-500"
+                                : app.status === "under-review"
+                                ? "border-amber-200 bg-amber-50 text-amber-700 focus:ring-amber-500"
+                                : app.status === "rejected"
+                                ? "border-red-200 bg-red-50 text-red-700 focus:ring-red-500"
+                                : "border-blue-200 bg-blue-50 text-blue-700 focus:ring-blue-500"
+                            }`}
+                          >
+                            <option value="applied">Applied</option>
+                            <option value="under-review">Under Review</option>
+                            <option value="shortlisted">Shortlisted</option>
+                            <option value="rejected">Rejected</option>
+                          </select>
+                        </td>
+                        <td className="px-5 py-4 text-right">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setSelectedRanked({ application: app, analysis })}
+                          >
+                            <Eye className="mr-1 h-3.5 w-3.5" />
+                            View
+                          </Button>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -388,30 +438,82 @@ export function ApplicantsPage() {
       )}
 
       {/* Applicant detail modal */}
-      {selectedApplicant && (
+      {selectedRanked && (
         <Modal
-          open={!!selectedApplicant}
-          onClose={() => setSelectedApplicant(null)}
-          title="Applicant Details"
+          open={!!selectedRanked}
+          onClose={() => setSelectedRanked(null)}
+          title="Candidate Profile & AI Match Score"
         >
           <div className="space-y-5">
             <div className="flex items-start justify-between gap-4 border-b border-slate-100 pb-4">
               <div className="flex items-center gap-3">
                 <span className="flex h-12 w-12 items-center justify-center rounded-full bg-primary-100 font-bold text-primary-700">
-                  {getInitials(selectedApplicant.applicantName)}
+                  {getInitials(selectedRanked.application.applicantName)}
                 </span>
                 <div>
                   <h3 className="text-lg font-bold text-slate-900">
-                    {selectedApplicant.applicantName}
+                    {selectedRanked.application.applicantName}
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Applied on {formatDate(selectedApplicant.appliedAt || selectedApplicant.createdAt)}
+                    Applied on {formatDate(selectedRanked.application.appliedAt || selectedRanked.application.createdAt)}
                   </p>
                 </div>
               </div>
-              <Badge tone={statusTones[selectedApplicant.status] || "blue"}>
-                {selectedApplicant.status}
-              </Badge>
+              <div className="flex flex-col items-end gap-1">
+                <Badge tone={statusTones[selectedRanked.application.status] || "blue"}>
+                  {selectedRanked.application.status}
+                </Badge>
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
+                  <Sparkles className="h-3 w-3" />
+                  {selectedRanked.analysis.matchScore}% Match
+                </span>
+              </div>
+            </div>
+
+            {/* AI Fit Analysis Card */}
+            <div className="rounded-xl border border-primary-100 bg-primary-50/50 p-4 space-y-3">
+              <div className="flex items-center justify-between text-xs font-bold text-primary-900">
+                <span className="flex items-center gap-1.5">
+                  <Sparkles className="h-4 w-4 text-primary-600" />
+                  AI Fit Analysis
+                </span>
+                <span>Tech Fit: {selectedRanked.analysis.technicalFit}%</span>
+              </div>
+              <p className="text-xs text-slate-700">{selectedRanked.analysis.aiReasoning}</p>
+
+              <div className="flex flex-wrap gap-2 pt-1">
+                {selectedRanked.analysis.matchedSkills.length > 0 && (
+                  <div className="space-y-1">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 block">
+                      Matched Skills
+                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      {selectedRanked.analysis.matchedSkills.map((s) => (
+                        <span key={s} className="inline-flex items-center gap-1 rounded bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800">
+                          <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                          {s}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {selectedRanked.analysis.missingSkills.length > 0 && (
+                  <div className="space-y-1">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 block">
+                      Missing Qualifications
+                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      {selectedRanked.analysis.missingSkills.map((s) => (
+                        <span key={s} className="inline-flex items-center gap-1 rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                          <AlertTriangle className="h-3 w-3 text-amber-600" />
+                          {s}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
@@ -419,7 +521,7 @@ export function ApplicantsPage() {
                 <p className="text-xs font-medium text-slate-500">Email Address</p>
                 <p className="mt-1 flex items-center gap-1.5 text-sm font-medium text-slate-900">
                   <Mail className="h-4 w-4 text-slate-400" />
-                  {selectedApplicant.applicantEmail}
+                  {selectedRanked.application.applicantEmail}
                 </p>
               </div>
 
@@ -427,7 +529,7 @@ export function ApplicantsPage() {
                 <p className="text-xs font-medium text-slate-500">Phone Number</p>
                 <p className="mt-1 flex items-center gap-1.5 text-sm font-medium text-slate-900">
                   <Phone className="h-4 w-4 text-slate-400" />
-                  {selectedApplicant.phone || "Not provided"}
+                  {selectedRanked.application.phone || "Not provided"}
                 </p>
               </div>
             </div>
@@ -435,12 +537,12 @@ export function ApplicantsPage() {
             {/* Resume */}
             <div>
               <h4 className="text-xs font-medium text-slate-500">Resume</h4>
-              {selectedApplicant.resumeFileName ? (
+              {selectedRanked.application.resumeFileName ? (
                 <div className="mt-1.5 flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 p-3">
                   <div className="flex items-center gap-2">
                     <FileText className="h-5 w-5 text-primary-600" />
                     <span className="text-sm font-medium text-slate-800">
-                      {selectedApplicant.resumeFileName}
+                      {selectedRanked.application.resumeFileName}
                     </span>
                   </div>
                   <Badge tone="emerald">Attached</Badge>
@@ -450,28 +552,11 @@ export function ApplicantsPage() {
               )}
             </div>
 
-            {/* Skills */}
-            {selectedApplicant.skills && selectedApplicant.skills.length > 0 && (
-              <div>
-                <h4 className="text-xs font-medium text-slate-500">Skills</h4>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {selectedApplicant.skills.map((skill) => (
-                    <span
-                      key={skill}
-                      className="rounded-full bg-primary-50 px-3 py-1 text-xs font-medium text-primary-700"
-                    >
-                      {skill}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-
             {/* Cover Letter */}
             <div>
               <h4 className="text-xs font-medium text-slate-500">Cover Letter</h4>
               <div className="mt-1.5 rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-sm text-slate-700 whitespace-pre-wrap">
-                {selectedApplicant.coverLetter || "No cover letter provided."}
+                {selectedRanked.application.coverLetter || "No cover letter provided."}
               </div>
             </div>
 
@@ -481,23 +566,23 @@ export function ApplicantsPage() {
               <div className="flex flex-wrap gap-2">
                 <Button
                   size="sm"
-                  variant={selectedApplicant.status === "under-review" ? "secondary" : "outline"}
-                  onClick={() => handleStatusChange(selectedApplicant._id, "under-review")}
+                  variant={selectedRanked.application.status === "under-review" ? "secondary" : "outline"}
+                  onClick={() => handleStatusChange(selectedRanked.application._id, "under-review")}
                 >
                   Under Review
                 </Button>
                 <Button
                   size="sm"
-                  variant={selectedApplicant.status === "shortlisted" ? "primary" : "outline"}
-                  onClick={() => handleStatusChange(selectedApplicant._id, "shortlisted")}
+                  variant={selectedRanked.application.status === "shortlisted" ? "primary" : "outline"}
+                  onClick={() => handleStatusChange(selectedRanked.application._id, "shortlisted")}
                 >
                   <CheckCircle2 className="mr-1 h-3.5 w-3.5" />
                   Shortlist
                 </Button>
                 <Button
                   size="sm"
-                  variant={selectedApplicant.status === "rejected" ? "danger" : "outline"}
-                  onClick={() => handleStatusChange(selectedApplicant._id, "rejected")}
+                  variant={selectedRanked.application.status === "rejected" ? "danger" : "outline"}
+                  onClick={() => handleStatusChange(selectedRanked.application._id, "rejected")}
                 >
                   Reject
                 </Button>

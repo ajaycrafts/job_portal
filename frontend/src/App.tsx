@@ -10,6 +10,7 @@ import {
   ClipboardList,
   Users,
   Building2,
+  Sparkles,
 } from "lucide-react";
 import { MainLayout } from "@/components/layout/MainLayout";
 import { DashboardLayout, type SidebarItem } from "@/components/layout/DashboardLayout";
@@ -24,6 +25,7 @@ import { ForgotPasswordPage } from "@/pages/auth/ForgotPasswordPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
 
 import { StudentOverviewPage } from "@/pages/student/StudentOverviewPage";
+import { RecommendationsPage } from "@/pages/student/RecommendationsPage";
 import { ApplicationsPage } from "@/pages/student/ApplicationsPage";
 import { SavedJobsPage } from "@/pages/student/SavedJobsPage";
 import { NotificationsPage } from "@/pages/student/NotificationsPage";
@@ -39,6 +41,7 @@ import { CompanyProfilePage } from "@/pages/recruiter/CompanyProfilePage";
 
 const studentSidebar: SidebarItem[] = [
   { to: "/dashboard", label: "Overview", icon: LayoutDashboard, end: true },
+  { to: "/dashboard/recommendations", label: "AI Match Hub", icon: Sparkles },
   { to: "/dashboard/applications", label: "Applied Jobs", icon: Briefcase },
   { to: "/dashboard/saved", label: "Saved Jobs", icon: Bookmark },
   { to: "/dashboard/notifications", label: "Notifications", icon: Bell },
@@ -80,6 +83,7 @@ export default function App() {
         }
       >
         <Route index element={<StudentOverviewPage />} />
+        <Route path="recommendations" element={<RecommendationsPage />} />
         <Route path="applications" element={<ApplicationsPage />} />
         <Route path="saved" element={<SavedJobsPage />} />
         <Route path="notifications" element={<NotificationsPage />} />

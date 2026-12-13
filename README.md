@@ -1,4 +1,4 @@
-# L&G — Launch & Grow
+# L&G - Launch & Grow
 
 A full-stack job portal that helps students and professionals find roles, and helps recruiters post and manage job listings.
 
@@ -48,7 +48,7 @@ Before you start, install the following:
 
 1. **[Node.js](https://nodejs.org/)** version **20 or higher**  
    Check with: `node -v`
-2. **MongoDB** — either:
+2. **MongoDB** - either:
    - [MongoDB Atlas](https://www.mongodb.com/cloud/atlas) (cloud, recommended for beginners), or
    - Local MongoDB / Docker
 3. A code editor such as [VS Code](https://code.visualstudio.com/) or Cursor

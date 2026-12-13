@@ -1,11 +1,11 @@
-import type{Request, Response, NextFunction} from "express";
+import type { Request, Response, NextFunction } from "express";
 import { verifyJwt } from "../utils/jwt.js";
 
 export const requireAuth = (
-    req: Request, res:Response, next: NextFunction): void =>{
+    req: Request, res: Response, next: NextFunction): void => {
     const authHeader = req.headers.authorization;
 
-    if(!authHeader){
+    if (!authHeader) {
         res.status(401).json({
             massage: "No token provided"
         });
@@ -13,22 +13,22 @@ export const requireAuth = (
     }
 
     const parts = authHeader.split(" ");
-    if(parts.length !==2 || parts[0] !== "Bearer"){
-        res.status(401).json({massage: "Invalid token format!"});
+    if (parts.length !== 2 || parts[0] !== "Bearer") {
+        res.status(401).json({ massage: "Invalid token format!" });
         return;
     }
 
     const Token = parts[1];
-    
+
     if (!Token) {
         res.status(401).json({ message: "Token missing" });
         return;
     }
-    console.log("Token recieved", Token);
+    // console.log("Token recieved", Token);
 
-    try{
+    try {
         const decoded = verifyJwt(Token) as {
-            userId : string;
+            userId: string;
             role: string;
         };
         req.user = {
@@ -36,8 +36,8 @@ export const requireAuth = (
             role: decoded.role
         };
         next();
-    }catch{
-        res.status(401).json({message: "Invalid or expired token!"});
+    } catch {
+        res.status(401).json({ message: "Invalid or expired token!" });
         return;
     }
 };
